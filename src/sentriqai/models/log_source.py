@@ -17,6 +17,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sentriqai.core.database import Base
 
 if TYPE_CHECKING:
+    from sentriqai.models.rest_api_connection import RestApiConnection
     from sentriqai.models.security_event import SecurityEvent
     from sentriqai.models.tenant import Tenant
     from sentriqai.models.webhook_credentials import WebhookCredential
@@ -67,6 +68,11 @@ class LogSource(Base):
 
     webhook_credentials: Mapped[list["WebhookCredential"]] = relationship(
         back_populates="log_source", passive_deletes=True
+    )
+
+    rest_api_connections: Mapped[list["RestApiConnection"]] = relationship(
+        back_populates="log_source",
+        passive_deletes=True,
     )
 
 
