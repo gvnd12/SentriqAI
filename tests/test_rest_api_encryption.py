@@ -1,4 +1,3 @@
-
 import base64
 import json
 
@@ -81,14 +80,11 @@ def test_decryption_rejects_tampered_ciphertext():
     )
 
     version, nonce, ciphertext = encrypted.split(":")
-    raw_ciphertext = bytearray(
-        base64.urlsafe_b64decode(ciphertext)
-    )
+    raw_ciphertext = bytearray(base64.urlsafe_b64decode(ciphertext))
     raw_ciphertext[0] ^= 1
 
     tampered = (
-        f"{version}:{nonce}:"
-        f"{base64.urlsafe_b64encode(raw_ciphertext).decode('ascii')}"
+        f"{version}:{nonce}:{base64.urlsafe_b64encode(raw_ciphertext).decode('ascii')}"
     )
 
     with pytest.raises(CredentialDecryptionError):

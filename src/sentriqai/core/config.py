@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     jwt_algorithm: Literal["HS256"] = "HS256"
     access_token_expire_minutes: int = 30
 
-    rest_api_encryption_key:str|None=None
+    rest_api_encryption_key: str | None = None
 
     model_config = SettingsConfigDict(
         env_file=".env",

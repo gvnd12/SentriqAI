@@ -29,9 +29,7 @@ def load_encryption_key(encoded_key: str | None = None) -> bytes:
         encoded_key = settings.rest_api_encryption_key
 
     if not encoded_key:
-        raise EncryptionConfigurationError(
-            "REST_API_ENCRYPTION_KEY is not configured."
-        )
+        raise EncryptionConfigurationError("REST_API_ENCRYPTION_KEY is not configured.")
 
     try:
         key = base64.b64decode(
@@ -104,9 +102,7 @@ def decrypt_credentials(
         version, encoded_nonce, encoded_ciphertext = encrypted_value.split(":", 2)
 
         if version != FORMAT_VERSION:
-            raise CredentialDecryptionError(
-                "Unsupported encrypted credential format."
-            )
+            raise CredentialDecryptionError("Unsupported encrypted credential format.")
 
         nonce = base64.b64decode(
             encoded_nonce,

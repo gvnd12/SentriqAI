@@ -13,5 +13,5 @@ __all__ = [
     "Tenant",
     "TenantUser",
     "User",
-    "WebhookCredential"
+    "WebhookCredential",
 ]
