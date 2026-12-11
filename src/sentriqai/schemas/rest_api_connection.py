@@ -4,13 +4,14 @@ from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import (
-    AnyHttpUrl,
     BaseModel,
     ConfigDict,
     Field,
     field_validator,
     model_validator,
 )
+
+from sentriqai.services.outbound_http import validate_outbound_url
 
 AuthType = Literal["none", "api_key", "basic", "bearer", "oauth2"]
 
@@ -47,7 +48,7 @@ def validate_credentials(
         credentials["header_name"] = header_name
 
     if auth_type == "oauth2":
-        token_url = AnyHttpUrl(credentials["token_url"])
+        token_url = validate_outbound_url(credentials["token_url"])
         credentials["token_url"] = str(token_url)
 
     return credentials
@@ -73,8 +74,7 @@ class RestApiConnectionCreateRequest(BaseModel):
     @classmethod
     def validate_base_url(cls, value: str) -> str:
         value = value.strip()
-        url = AnyHttpUrl(value)
-        return str(url)
+        return str(validate_outbound_url(value))
 
     @model_validator(mode="after")
     def validate_auth_credentials(self):
@@ -104,7 +104,7 @@ class RestApiConnectionUpdateRequest(BaseModel):
         if value is None:
             return value
         value = value.strip()
-        return str(AnyHttpUrl(value))
+        return str(validate_outbound_url(value))
 
 
 class RestApiConnectionResponse(BaseModel):

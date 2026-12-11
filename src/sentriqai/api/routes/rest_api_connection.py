@@ -1,5 +1,5 @@
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import func, select
@@ -113,13 +113,20 @@ async def create_rest_api_connection(
             detail="A REST API connection with this name already exists.",
         )
 
+    connection_id = uuid4()
+
     connection = RestApiConnection(
+        id=connection_id,
         tenant_id=tenant_id,
         log_source_id=log_source.id,
         name=payload.name,
         base_url=str(payload.base_url),
         auth_type=payload.auth_type,
-        encrypted_credentials=encrypt_credentials(payload.credentials),
+        encrypted_credentials=encrypt_credentials(
+            payload.credentials,
+            tenant_id=tenant_id,
+            connection_id=connection_id,
+        ),
         status="pending",
     )
 

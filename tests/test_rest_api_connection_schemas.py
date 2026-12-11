@@ -6,6 +6,10 @@ from sentriqai.schemas.rest_api_connection import (
     RestApiConnectionUpdateRequest,
 )
 
+# ---------------------------------------------------------------------------
+# Create request: authentication validation
+# ---------------------------------------------------------------------------
+
 
 @pytest.mark.parametrize(
     ("auth_type", "credentials"),
@@ -80,23 +84,6 @@ def test_create_connection_rejects_invalid_auth_type():
 
 
 @pytest.mark.parametrize(
-    "base_url",
-    [
-        "not-a-url",
-        "ftp://siem.example.com",
-        "https://",
-    ],
-)
-def test_create_connection_rejects_invalid_base_url(base_url):
-    with pytest.raises(ValidationError):
-        RestApiConnectionCreateRequest(
-            name="Production SIEM",
-            base_url=base_url,
-            auth_type="none",
-        )
-
-
-@pytest.mark.parametrize(
     "header_name",
     [
         "X API Key",
@@ -117,6 +104,11 @@ def test_api_key_rejects_invalid_header_name(header_name):
         )
 
 
+# ---------------------------------------------------------------------------
+# Create request: general validation
+# ---------------------------------------------------------------------------
+
+
 def test_create_connection_rejects_unknown_top_level_fields():
     with pytest.raises(ValidationError):
         RestApiConnectionCreateRequest(
@@ -125,6 +117,120 @@ def test_create_connection_rejects_unknown_top_level_fields():
             auth_type="none",
             tenant_id="some-tenant",
         )
+
+
+def test_create_connection_rejects_blank_name():
+    with pytest.raises(ValidationError):
+        RestApiConnectionCreateRequest(
+            name="   ",
+            base_url="https://siem.example.com",
+            auth_type="none",
+        )
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "not-a-url",
+        "ftp://siem.example.com",
+        "https://",
+    ],
+)
+def test_create_connection_rejects_invalid_base_url(base_url):
+    with pytest.raises(ValidationError):
+        RestApiConnectionCreateRequest(
+            name="Production SIEM",
+            base_url=base_url,
+            auth_type="none",
+        )
+
+
+# ---------------------------------------------------------------------------
+# Create request: SSRF-safe URL validation
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://api.example.com",
+        "https://localhost",
+        "https://internal.local",
+        "https://127.0.0.1",
+        "https://10.0.0.1",
+        "https://169.254.169.254",
+        "https://api.example.com:8443",
+        "https://user:password@api.example.com",
+    ],
+)
+def test_create_request_rejects_unsafe_base_url(url):
+    with pytest.raises(ValidationError):
+        RestApiConnectionCreateRequest(
+            name="Test API",
+            base_url=url,
+            auth_type="none",
+            credentials={},
+        )
+
+
+def test_create_request_accepts_valid_base_url():
+    request = RestApiConnectionCreateRequest(
+        name="Test API",
+        base_url="https://api.example.com/",
+        auth_type="none",
+        credentials={},
+    )
+
+    assert request.base_url == "https://api.example.com/"
+
+
+# ---------------------------------------------------------------------------
+# OAuth2: token URL validation
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "token_url",
+    [
+        "http://auth.example.com/token",
+        "https://localhost/token",
+        "https://127.0.0.1/token",
+        "https://169.254.169.254/latest",
+        "https://auth.example.com:8443/token",
+    ],
+)
+def test_oauth2_rejects_unsafe_token_url(token_url):
+    with pytest.raises(ValidationError):
+        RestApiConnectionCreateRequest(
+            name="OAuth API",
+            base_url="https://api.example.com",
+            auth_type="oauth2",
+            credentials={
+                "client_id": "test-client",
+                "client_secret": "test-secret",
+                "token_url": token_url,
+            },
+        )
+
+
+def test_oauth2_accepts_valid_token_url():
+    request = RestApiConnectionCreateRequest(
+        name="OAuth API",
+        base_url="https://api.example.com",
+        auth_type="oauth2",
+        credentials={
+            "client_id": "test-client",
+            "client_secret": "test-secret",
+            "token_url": "https://auth.example.com/token",
+        },
+    )
+
+    assert request.credentials["token_url"] == "https://auth.example.com/token"
+
+
+# ---------------------------------------------------------------------------
+# Update request validation
+# ---------------------------------------------------------------------------
 
 
 def test_update_connection_accepts_metadata_only():
@@ -142,10 +248,23 @@ def test_update_connection_rejects_credentials():
         )
 
 
-def test_create_connection_rejects_blank_name():
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://api.example.com",
+        "https://localhost",
+        "https://127.0.0.1",
+        "https://api.example.com:8443",
+    ],
+)
+def test_update_request_rejects_unsafe_base_url(url):
     with pytest.raises(ValidationError):
-        RestApiConnectionCreateRequest(
-            name="   ",
-            base_url="https://siem.example.com",
-            auth_type="none",
-        )
+        RestApiConnectionUpdateRequest(base_url=url)
+
+
+def test_update_request_accepts_valid_base_url():
+    request = RestApiConnectionUpdateRequest(
+        base_url="https://updated.example.com",
+    )
+
+    assert request.base_url == "https://updated.example.com"
