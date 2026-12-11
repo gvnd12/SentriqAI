@@ -129,7 +129,7 @@ async def test_create_rest_api_connection(
     assert data["name"] == "Production API"
     assert data["tenant_id"] == tenant_id
     assert data["log_source_id"] == log_source_id
-    assert data["base_url"] == "https://api.example.com/"
+    assert data["base_url"] == "https://api.example.com"
     assert data["auth_type"] == "api_key"
     assert data["status"] == "pending"
 
@@ -214,7 +214,7 @@ async def test_update_rest_api_connection(
     assert response.status_code == 200
     data = response.json()
     assert data["name"] == "Updated API"
-    assert data["base_url"] == "https://updated.example.com/"
+    assert data["base_url"] == "https://updated.example.com"
     assert "encrypted_credentials" not in data
 
 
@@ -510,3 +510,54 @@ async def test_rest_api_connection_admin_permissions(
         expected_status = 204
 
     assert response.status_code == expected_status
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "http://api.example.com",
+        "https://localhost",
+        "https://127.0.0.1",
+        "https://api.example.com:8443",
+    ],
+)
+async def test_create_rest_api_connection_rejects_unsafe_base_url(
+    client: AsyncClient,
+    base_url: str,
+) -> None:
+    headers = await get_auth_headers(client)
+    tenant_id = await create_tenant(client, headers, "REST API Unsafe URL Tenant")
+    log_source_id = await create_log_source(client, headers, tenant_id)
+
+    response = await client.post(
+        f"/log-sources/{log_source_id}/rest-api-connections",
+        headers=headers | {"X-Tenant-ID": tenant_id},
+        json={
+            "name": "Unsafe API",
+            "base_url": base_url,
+            "auth_type": "none",
+            "credentials": {},
+        },
+    )
+
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_update_rest_api_connection_rejects_unsafe_base_url(
+    client: AsyncClient,
+) -> None:
+    headers = await get_auth_headers(client)
+    tenant_id = await create_tenant(client, headers, "REST API Unsafe Update Tenant")
+    log_source_id = await create_log_source(client, headers, tenant_id)
+
+    created = await create_connection(client, headers, log_source_id, tenant_id)
+
+    response = await client.patch(
+        f"/log-sources/{log_source_id}/rest-api-connections/{created['id']}",
+        headers=headers | {"X-Tenant-ID": tenant_id},
+        json={"base_url": "http://internal.example.com"},
+    )
+
+    assert response.status_code == 422

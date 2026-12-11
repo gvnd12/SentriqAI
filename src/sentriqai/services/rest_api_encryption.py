@@ -2,6 +2,7 @@ import base64
 import json
 import os
 from typing import Any
+from uuid import UUID
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -10,8 +11,7 @@ from sentriqai.core.config import settings
 
 NONCE_SIZE = 12
 KEY_SIZE = 32
-AAD = b"sentriqai:rest-api-credentials:v1"
-FORMAT_VERSION = "v1"
+FORMAT_VERSION = "v2"
 
 
 class EncryptionConfigurationError(Exception):
@@ -20,6 +20,10 @@ class EncryptionConfigurationError(Exception):
 
 class CredentialDecryptionError(Exception):
     """Raised when encrypted credentials cannot be authenticated or decoded."""
+
+
+def _build_aad(tenant_id: UUID, connection_id: UUID) -> bytes:
+    return (f"sentriqai:rest-api-credentials:v2:{tenant_id}:{connection_id}").encode()
 
 
 def load_encryption_key(encoded_key: str | None = None) -> bytes:
@@ -53,9 +57,11 @@ def load_encryption_key(encoded_key: str | None = None) -> bytes:
 def encrypt_credentials(
     credentials: dict[str, Any],
     *,
+    tenant_id: UUID,
+    connection_id: UUID,
     key: bytes | None = None,
 ) -> str:
-    """Encrypt a credential dictionary using AES-256-GCM."""
+    """Encrypt credentials using connection-bound AES-256-GCM."""
 
     encryption_key = key if key is not None else load_encryption_key()
 
@@ -75,7 +81,7 @@ def encrypt_credentials(
     ciphertext = AESGCM(encryption_key).encrypt(
         nonce,
         plaintext,
-        AAD,
+        _build_aad(tenant_id, connection_id),
     )
 
     encoded_nonce = base64.urlsafe_b64encode(nonce).decode("ascii")
@@ -87,9 +93,11 @@ def encrypt_credentials(
 def decrypt_credentials(
     encrypted_value: str,
     *,
+    tenant_id: UUID,
+    connection_id: UUID,
     key: bytes | None = None,
 ) -> dict[str, Any]:
-    """Authenticate and decrypt a credential dictionary."""
+    """Authenticate and decrypt connection-bound credentials."""
 
     encryption_key = key if key is not None else load_encryption_key()
 
@@ -121,7 +129,7 @@ def decrypt_credentials(
         plaintext = AESGCM(encryption_key).decrypt(
             nonce,
             ciphertext,
-            AAD,
+            _build_aad(tenant_id, connection_id),
         )
 
         credentials = json.loads(plaintext)

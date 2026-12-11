@@ -1,7 +1,10 @@
 import base64
 import json
+import os
+from uuid import uuid4
 
 import pytest
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from sentriqai.services.rest_api_encryption import (
     CredentialDecryptionError,
@@ -13,6 +16,26 @@ from sentriqai.services.rest_api_encryption import (
 
 TEST_KEY = bytes(range(32))
 TEST_ENCODED_KEY = base64.urlsafe_b64encode(TEST_KEY).decode("ascii")
+TENANT_ID = uuid4()
+CONNECTION_ID = uuid4()
+
+
+def encrypt_test_credentials(credentials: dict) -> str:
+    return encrypt_credentials(
+        credentials,
+        tenant_id=TENANT_ID,
+        connection_id=CONNECTION_ID,
+        key=TEST_KEY,
+    )
+
+
+def decrypt_test_credentials(encrypted: str) -> dict:
+    return decrypt_credentials(
+        encrypted,
+        tenant_id=TENANT_ID,
+        connection_id=CONNECTION_ID,
+        key=TEST_KEY,
+    )
 
 
 def test_load_valid_encryption_key():
@@ -43,41 +66,63 @@ def test_encrypt_and_decrypt_credentials():
         "password": "test-password",
     }
 
-    encrypted = encrypt_credentials(credentials, key=TEST_KEY)
+    encrypted = encrypt_test_credentials(credentials)
 
-    assert encrypted.startswith("v1:")
+    assert encrypted.startswith("v2:")
     assert "test-api-key" not in encrypted
-    assert decrypt_credentials(encrypted, key=TEST_KEY) == credentials
+    assert decrypt_test_credentials(encrypted) == credentials
 
 
 def test_encryption_uses_unique_nonces():
     credentials = {"api_key": "same-value"}
 
-    first = encrypt_credentials(credentials, key=TEST_KEY)
-    second = encrypt_credentials(credentials, key=TEST_KEY)
+    first = encrypt_test_credentials(credentials)
+    second = encrypt_test_credentials(credentials)
 
     assert first != second
-    assert decrypt_credentials(first, key=TEST_KEY) == credentials
-    assert decrypt_credentials(second, key=TEST_KEY) == credentials
+    assert decrypt_test_credentials(first) == credentials
+    assert decrypt_test_credentials(second) == credentials
 
 
 def test_decryption_rejects_wrong_key():
-    encrypted = encrypt_credentials(
-        {"api_key": "test-api-key"},
-        key=TEST_KEY,
-    )
-
+    encrypted = encrypt_test_credentials({"api_key": "test-api-key"})
     wrong_key = bytes(reversed(range(32)))
 
     with pytest.raises(CredentialDecryptionError):
-        decrypt_credentials(encrypted, key=wrong_key)
+        decrypt_credentials(
+            encrypted,
+            tenant_id=TENANT_ID,
+            connection_id=CONNECTION_ID,
+            key=wrong_key,
+        )
+
+
+def test_decryption_rejects_different_tenant():
+    encrypted = encrypt_test_credentials({"api_key": "test-api-key"})
+
+    with pytest.raises(CredentialDecryptionError):
+        decrypt_credentials(
+            encrypted,
+            tenant_id=uuid4(),
+            connection_id=CONNECTION_ID,
+            key=TEST_KEY,
+        )
+
+
+def test_decryption_rejects_different_connection():
+    encrypted = encrypt_test_credentials({"api_key": "test-api-key"})
+
+    with pytest.raises(CredentialDecryptionError):
+        decrypt_credentials(
+            encrypted,
+            tenant_id=TENANT_ID,
+            connection_id=uuid4(),
+            key=TEST_KEY,
+        )
 
 
 def test_decryption_rejects_tampered_ciphertext():
-    encrypted = encrypt_credentials(
-        {"api_key": "test-api-key"},
-        key=TEST_KEY,
-    )
+    encrypted = encrypt_test_credentials({"api_key": "test-api-key"})
 
     version, nonce, ciphertext = encrypted.split(":")
     raw_ciphertext = bytearray(base64.urlsafe_b64decode(ciphertext))
@@ -88,41 +133,34 @@ def test_decryption_rejects_tampered_ciphertext():
     )
 
     with pytest.raises(CredentialDecryptionError):
-        decrypt_credentials(tampered, key=TEST_KEY)
+        decrypt_test_credentials(tampered)
 
 
 def test_decryption_rejects_unsupported_version():
-    encrypted = encrypt_credentials(
-        {"api_key": "test-api-key"},
-        key=TEST_KEY,
-    )
+    encrypted = encrypt_test_credentials({"api_key": "test-api-key"})
 
     _, nonce, ciphertext = encrypted.split(":")
 
     with pytest.raises(CredentialDecryptionError):
-        decrypt_credentials(
-            f"v2:{nonce}:{ciphertext}",
-            key=TEST_KEY,
-        )
+        decrypt_test_credentials(f"v1:{nonce}:{ciphertext}")
 
 
 def test_decrypted_value_must_be_json_object():
-    import os
-
-    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-
     nonce = os.urandom(12)
+
+    aad = (f"sentriqai:rest-api-credentials:v2:{TENANT_ID}:{CONNECTION_ID}").encode()
+
     ciphertext = AESGCM(TEST_KEY).encrypt(
         nonce,
         json.dumps(["not", "an", "object"]).encode(),
-        b"sentriqai:rest-api-credentials:v1",
+        aad,
     )
 
     encrypted = (
-        "v1:"
+        "v2:"
         f"{base64.urlsafe_b64encode(nonce).decode()}:"
         f"{base64.urlsafe_b64encode(ciphertext).decode()}"
     )
 
     with pytest.raises(CredentialDecryptionError):
-        decrypt_credentials(encrypted, key=TEST_KEY)
+        decrypt_test_credentials(encrypted)
